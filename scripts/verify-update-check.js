@@ -143,6 +143,93 @@ function unitTests() {
     { installedVersionCode: 24 },
   );
   assert('v24 hard gate → NONE even if admin SOFT', v24Gate?.decision === 'NONE');
+  assert('v24 self-listing does not set migration', v24Gate?.playStoreMigration !== true);
+
+  const v24SelfLatest25 = parseUpdateCheckResponse(
+    {
+      decision: 'SOFT',
+      soft_update: true,
+      source: 'play',
+      latest_version_code: 25,
+      playstore_url: 'https://play.google.com/store/apps/details?id=com.burudanitv.app',
+    },
+    { installedVersionCode: 24 },
+  );
+  assert('v24 self Play listing still suppressed', v24SelfLatest25?.decision === 'NONE');
+
+  const v24Apk = parseUpdateCheckResponse(
+    {
+      decision: 'SOFT',
+      soft_update: true,
+      source: 'apk',
+      latest_version_code: 25,
+      apk_url: 'https://osmanitv.b-cdn.net/builds/one.apk',
+    },
+    { installedVersionCode: 24 },
+  );
+  assert('v24 Osmani TV One APK update still suppressed', v24Apk?.decision === 'NONE');
+
+  const v24Two = parseUpdateCheckResponse(
+    {
+      decision: 'SOFT',
+      source: 'play',
+      soft_update: true,
+      latest_version_code: 25,
+      apk_url: 'https://osmanitv.b-cdn.net/builds/one.apk',
+      playstore_url: 'https://play.google.com/store/apps/details?id=com.osmanitv.app',
+      auto_download: true,
+    },
+    { installedVersionCode: 24 },
+  );
+  assert('v24 Two Play promotion → SOFT', v24Two?.decision === 'SOFT');
+  assert('v24 Two promotion strips One APK', v24Two?.apkUrl === '' && v24Two?.apk_url === '');
+  assert('v24 Two promotion disables auto download', v24Two?.autoDownload === false);
+  assert(
+    'v24 Two promotion keeps Two listing',
+    String(v24Two?.playStoreUrl).includes('id=com.osmanitv.app'),
+  );
+  assert('v24 Two promotion marked migration', v24Two?.playStoreMigration === true);
+
+  const v24TwoSameLatest = parseUpdateCheckResponse(
+    {
+      decision: 'SOFT',
+      soft_update: true,
+      latest_version_code: 24,
+      playstore_url: 'https://play.google.com/store/apps/details?id=com.osmanitv.app',
+    },
+    { installedVersionCode: 24 },
+  );
+  assert('v24 Two promotion allowed when latest stays 24', v24TwoSameLatest?.decision === 'SOFT');
+
+  const v24TwoOff = parseUpdateCheckResponse(
+    {
+      decision: 'NONE',
+      soft_update: false,
+      force_update: false,
+      latest_version_code: 25,
+      playstore_url: 'https://play.google.com/store/apps/details?id=com.osmanitv.app',
+    },
+    { installedVersionCode: 24 },
+  );
+  assert('v24 Two listing with admin OFF → NONE', v24TwoOff?.decision === 'NONE');
+
+  const v16Two = parseUpdateCheckResponse(
+    {
+      decision: 'SOFT',
+      source: 'play',
+      soft_update: true,
+      latest_version_code: 24,
+      apk_url: '',
+      playstore_url: 'https://play.google.com/store/apps/details?id=com.osmanitv.app',
+    },
+    { installedVersionCode: 16 },
+  );
+  assert('v16 Two Play promotion → SOFT', v16Two?.decision === 'SOFT');
+  assert(
+    'v16 Two promotion keeps Two listing',
+    String(v16Two?.playStoreUrl).includes('id=com.osmanitv.app'),
+  );
+  assert('v16 Two promotion has no apk', v16Two?.apkUrl === '');
 
   const v23Gate = parseUpdateCheckResponse(
     {
