@@ -146,6 +146,8 @@ export default function UpdateOverlay() {
     phase === 'verifying' ||
     phase === 'installing';
 
+  const crossAppApk = info.playStoreMigration === true && action.canDownload;
+
   const onPrimary = () => {
     if (phase === 'failed') {
       void startDownload();
@@ -153,6 +155,10 @@ export default function UpdateOverlay() {
     }
     if (phase === 'downloaded' || phase === 'needs_permission') {
       void launchInstaller();
+      return;
+    }
+    if (crossAppApk) {
+      void startDownload();
       return;
     }
     if (isPlayStore || (!action.canDownload && action.canOpenStore)) {
@@ -180,6 +186,7 @@ export default function UpdateOverlay() {
     if (phase === 'downloaded') return 'OPEN INSTALLER';
     if (phase === 'needs_permission') return 'OPEN INSTALLER';
     if (phase === 'failed') return 'RETRY';
+    if (crossAppApk) return isForce ? 'DOWNLOAD NOW' : 'UPDATE NOW';
     if (isPlayStore || (!action.canDownload && action.canOpenStore)) return 'UPDATE NOW';
     if (!action.canDownload) return 'NO APK AVAILABLE';
     return isForce ? 'DOWNLOAD NOW' : 'UPDATE NOW';
@@ -190,6 +197,7 @@ export default function UpdateOverlay() {
     (phase === 'idle' && !action.canDownload && !action.canOpenStore);
 
   const showCancel = !mandatoryUpdate;
+  const showPlayFallback = crossAppApk && action.canOpenStore && phase === 'failed';
 
   return (
     <Modal
@@ -284,6 +292,12 @@ export default function UpdateOverlay() {
                   <Text style={styles.ctaText}>{primaryLabel}</Text>
                 </View>
               </Pressable>
+
+              {showPlayFallback ? (
+                <Pressable style={styles.secondaryBtn} onPress={() => { void openPlayStoreFromInfo(); }}>
+                  <Text style={styles.secondaryBtnText}>GOOGLE PLAY</Text>
+                </Pressable>
+              ) : null}
 
               {showCancel ? (
                 <Pressable style={styles.secondaryBtn} onPress={onCancel}>

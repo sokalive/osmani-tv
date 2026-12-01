@@ -248,20 +248,39 @@ function unitTests() {
     update_title: 'Osmani TV Two',
   };
   const v24Cross = parseUpdateCheckResponse(liveCrossApp, { installedVersionCode: 24 });
-  assert('v24 cross-app promotion → PLAY_STORE', v24Cross?.decision === 'PLAY_STORE');
+  assert('v24 cross-app with apk stays dismissible SOFT', v24Cross?.decision === 'SOFT');
   assert('v24 cross-app does not require a higher One version', v24Cross?.playStoreMigration === true);
   assert(
-    'v24 cross-app opens the Two listing',
+    'v24 cross-app keeps the Two listing as fallback',
     String(v24Cross?.playStoreUrl) === 'https://play.google.com/store/apps/details?id=com.osmanitv.app',
   );
-  assert('v24 cross-app does not keep a One APK', v24Cross?.apkUrl === '' && v24Cross?.autoDownload === false);
+  assert(
+    'v24 cross-app keeps the promotional APK',
+    v24Cross?.apkUrl === 'https://osmanitv.b-cdn.net/builds/one.apk' && v24Cross?.autoDownload === false,
+  );
+  assert('v24 cross-app with apk is not forced', v24Cross?.crossAppForce !== true);
   assert('v24 cross-app keeps the backend notice', v24Cross?.notice === 'Habari');
 
-  const v24CrossSameLatest = parseUpdateCheckResponse(
-    { ...liveCrossApp, latest_version_code: 24, apk_url: '' },
+  const v24CrossForce = parseUpdateCheckResponse(
+    { ...liveCrossApp, force_update: true, dismissible: false, cancelable: false },
     { installedVersionCode: 24 },
   );
-  assert('v24 cross-app allowed when latest stays 24', v24CrossSameLatest?.decision === 'PLAY_STORE');
+  assert('v24 forced cross-app → FORCE', v24CrossForce?.decision === 'FORCE');
+  assert('v24 forced cross-app keeps the promotional APK', v24CrossForce?.apkUrl === liveCrossApp.apk_url);
+  assert('v24 forced cross-app is not dismissible', v24CrossForce?.crossAppForce === true);
+
+  const v24CrossNoApk = parseUpdateCheckResponse(
+    { ...liveCrossApp, apk_url: '', dismissible: true, cancelable: true },
+    { installedVersionCode: 24 },
+  );
+  assert('v24 cross-app without apk → PLAY_STORE', v24CrossNoApk?.decision === 'PLAY_STORE');
+  assert('v24 cross-app without apk has no download', v24CrossNoApk?.apkUrl === '');
+
+  const v24CrossSameLatest = parseUpdateCheckResponse(
+    { ...liveCrossApp, latest_version_code: 24, apk_url: '', dismissible: false, cancelable: false },
+    { installedVersionCode: 24 },
+  );
+  assert('v24 forced cross-app allowed when latest stays 24', v24CrossSameLatest?.decision === 'FORCE');
 
   const v16Cross = parseUpdateCheckResponse(liveCrossApp, { installedVersionCode: 16 });
   assert('v16 cross-app payload stays on existing decision', v16Cross?.decision === 'NONE');
@@ -361,12 +380,25 @@ async function main() {
     const out = parseUpdateCheckResponse(body, { installedVersionCode: installed });
     console.log(`  ${pkg} HTTP ${status} → decision=${out?.decision} latest=${out?.latestVersionCode} store=${out?.playStoreUrl} apk=${out?.apkUrl || ''}`);
     if (installed === 24 && body.cross_app_promotion === true && body.install_mode === 'cross_app') {
-      assert('live v24 cross-app → PLAY_STORE', out?.decision === 'PLAY_STORE');
+      const forced =
+        body.force_update === true ||
+        body.force === true ||
+        String(body.update_mode || '').toLowerCase() === 'force' ||
+        body.dismissible === false ||
+        body.cancelable === false;
+      const apk = String(body.apk_url || body.promo_apk_url || body.cross_app_apk_url || '').trim();
+      if (forced) assert('live v24 forced cross-app → FORCE', out?.decision === 'FORCE');
+      else if (apk) assert('live v24 cross-app apk → SOFT', out?.decision === 'SOFT');
+      else assert('live v24 cross-app without apk → PLAY_STORE', out?.decision === 'PLAY_STORE');
       assert(
         'live v24 cross-app store is Osmani TV Two',
         String(out?.playStoreUrl).includes('id=com.osmanitv.app'),
       );
-      assert('live v24 cross-app has no apk', !out?.apkUrl);
+      if (apk && !/play\.google\.com|market:\/\//i.test(apk)) {
+        assert('live v24 cross-app keeps promotional apk', out?.apkUrl === apk);
+      } else {
+        assert('live v24 cross-app has no apk', !out?.apkUrl);
+      }
     }
   }
 }
