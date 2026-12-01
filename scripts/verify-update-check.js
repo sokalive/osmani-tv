@@ -231,6 +231,52 @@ function unitTests() {
   );
   assert('v16 Two promotion has no apk', v16Two?.apkUrl === '');
 
+  const liveCrossApp = {
+    decision: 'NONE',
+    source: 'apk',
+    apk_url: 'https://osmanitv.b-cdn.net/builds/one.apk',
+    playstore_url: '',
+    soft_update: false,
+    force_update: false,
+    update_mode: 'none',
+    version_code: 24,
+    package_name: 'com.osmanitv.app',
+    install_mode: 'cross_app',
+    cross_app_promotion: true,
+    update_target_reason: 'cross_app_not_inplace',
+    notice: 'Habari',
+    update_title: 'Osmani TV Two',
+  };
+  const v24Cross = parseUpdateCheckResponse(liveCrossApp, { installedVersionCode: 24 });
+  assert('v24 cross-app promotion → PLAY_STORE', v24Cross?.decision === 'PLAY_STORE');
+  assert('v24 cross-app does not require a higher One version', v24Cross?.playStoreMigration === true);
+  assert(
+    'v24 cross-app opens the Two listing',
+    String(v24Cross?.playStoreUrl) === 'https://play.google.com/store/apps/details?id=com.osmanitv.app',
+  );
+  assert('v24 cross-app does not keep a One APK', v24Cross?.apkUrl === '' && v24Cross?.autoDownload === false);
+  assert('v24 cross-app keeps the backend notice', v24Cross?.notice === 'Habari');
+
+  const v24CrossSameLatest = parseUpdateCheckResponse(
+    { ...liveCrossApp, latest_version_code: 24, apk_url: '' },
+    { installedVersionCode: 24 },
+  );
+  assert('v24 cross-app allowed when latest stays 24', v24CrossSameLatest?.decision === 'PLAY_STORE');
+
+  const v16Cross = parseUpdateCheckResponse(liveCrossApp, { installedVersionCode: 16 });
+  assert('v16 cross-app payload stays on existing decision', v16Cross?.decision === 'NONE');
+  const v23Cross = parseUpdateCheckResponse(
+    { ...liveCrossApp, apk_url: '' },
+    { installedVersionCode: 23 },
+  );
+  assert('v23 cross-app payload stays on existing decision', v23Cross?.decision === 'NONE');
+
+  const v24OtherPackage = parseUpdateCheckResponse(
+    { ...liveCrossApp, package_name: 'com.burudanitv.app', apk_url: '' },
+    { installedVersionCode: 24 },
+  );
+  assert('v24 cross-app for One package stays suppressed', v24OtherPackage?.decision === 'NONE');
+
   const v23Gate = parseUpdateCheckResponse(
     {
       decision: 'SOFT',
@@ -267,14 +313,20 @@ async function verifyPublishedTargetRange() {
       assert(`live API body for v${installed}`, false);
       continue;
     }
+    const adminOn =
+      body.soft_update === true ||
+      body.force_update === true ||
+      ['SOFT', 'FORCE', 'PLAY_STORE'].includes(String(body.decision || '').toUpperCase());
     const simulated = { ...body, latest_version_code: latest, version_code: latest };
     const out = parseUpdateCheckResponse(simulated, { installedVersionCode: installed });
-    if (installed < latest) {
+    if (installed < latest && adminOn) {
       assert(`v${installed} below ${latest} → update UI when admin SOFT`, out?.decision !== 'NONE');
       console.log(`  v${installed} HTTP ${status} → decision=${out?.decision} latest=${out?.latestVersionCode}`);
-    } else {
+    } else if (installed >= latest && !(body.cross_app_promotion === true && installed >= 24)) {
       assert(`v${installed} on latest → NONE`, out?.decision === 'NONE');
       console.log(`  v${installed} HTTP ${status} → decision=${out?.decision} latest=${out?.latestVersionCode}`);
+    } else {
+      console.log(`  v${installed} HTTP ${status} → decision=${out?.decision} latest=${out?.latestVersionCode} (admin off)`);
     }
   }
 
@@ -286,7 +338,11 @@ async function verifyPublishedTargetRange() {
     console.log(
       `  v${installed} raw latest=${out?.latestVersionCode} decision=${out?.decision} (admin=${body.decision})`,
     );
-    if (installed >= (out?.latestVersionCode ?? 0) && out?.latestVersionCode > 0) {
+    if (
+      installed >= (out?.latestVersionCode ?? 0) &&
+      out?.latestVersionCode > 0 &&
+      body.cross_app_promotion !== true
+    ) {
       assert(`v${installed} raw on-or-above parsed latest → NONE`, out?.decision === 'NONE');
     }
   }
@@ -297,13 +353,21 @@ async function main() {
   unitTests();
   await verifyPublishedTargetRange();
 
-  const installed = Number(arg('installed', '14'));
+  const installed = Number(arg('installed', '24'));
   console.log('\n[live API] installed:', installed, 'base:', BASE);
   for (const pkg of ['com.burudanitv.app']) {
     const { status, body } = await fetchUpdateCheck(installed, pkg);
     if (!body) continue;
     const out = parseUpdateCheckResponse(body, { installedVersionCode: installed });
-    console.log(`  ${pkg} HTTP ${status} → decision=${out?.decision} latest=${out?.latestVersionCode}`);
+    console.log(`  ${pkg} HTTP ${status} → decision=${out?.decision} latest=${out?.latestVersionCode} store=${out?.playStoreUrl} apk=${out?.apkUrl || ''}`);
+    if (installed === 24 && body.cross_app_promotion === true && body.install_mode === 'cross_app') {
+      assert('live v24 cross-app → PLAY_STORE', out?.decision === 'PLAY_STORE');
+      assert(
+        'live v24 cross-app store is Osmani TV Two',
+        String(out?.playStoreUrl).includes('id=com.osmanitv.app'),
+      );
+      assert('live v24 cross-app has no apk', !out?.apkUrl);
+    }
   }
 }
 
